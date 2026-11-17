@@ -5,7 +5,18 @@ Feature description and how to play are in [README.md](README.md). Step-by-step 
 deploy to https://ch35s.com is in [aws/README-DEPLOY.md](aws/README-DEPLOY.md). The
 single-server / Docker / App Runner alternative is in [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
-The current front-end release is **3.3** (`<meta name="boardle-version" content="3.3">`).
+The current front-end release is **3.4** (`<meta name="boardle-version" content="3.4">`).
+
+### Changelog
+
+- **3.4** — Smooth piece movement: the board is no longer rebuilt on every render
+  (that re-created all 64 squares and piece images, which caused the flash and cut
+  slides short). `board.js` keeps squares and piece `<img>` nodes and glides moved
+  pieces (~200 ms) for your moves, the computer's replies, undo, replay, and Openings
+  resets; captures fade, castling moves the rook too, and promotion swaps the image.
+  New **2-second last-move trail** on every tab (amber for your moves, coral for the
+  opponent / computer). Honors `prefers-reduced-motion` (no glide, trail without fade).
+- **3.3** — Serverless AWS deploy (CloudFront + S3 + Lambda + DynamoDB) for ch35s.com.
 
 ## Requirements
 
@@ -178,12 +189,12 @@ CSRF defence.
 ## Cache and versioning
 
 Every local module URL and the `style.css` / `app.js` tags in `index.html`
-carry a release stamp (`?v=3.3`). That prevents a browser from mixing an old
+carry a release stamp (`?v=3.4`). That prevents a browser from mixing an old
 cached file with a new one, which used to leave a blank board after an
 update. After editing any `.js` or `.css` (except `vendor/`), bump it:
 
 ```bash
-python3 tools/stamp_version.py 3.4
+python3 tools/stamp_version.py 3.5
 node test-version.mjs    # fails if any local import is missing the new ?v=
 ```
 
@@ -199,7 +210,7 @@ From `personal/`:
 ```bash
 npm test
 # same steps, without npm:
-node test.mjs && node openings/test-openings.mjs && node openings/test-testmode.mjs \
+node test.mjs && node test-board.mjs && node openings/test-openings.mjs && node openings/test-testmode.mjs \
   && node test-storage.mjs && node test-version.mjs \
   && python3 -m unittest discover -s tests
 ```
@@ -207,6 +218,7 @@ node test.mjs && node openings/test-openings.mjs && node openings/test-testmode.
 | Command | Covers |
 |---|---|
 | `node test.mjs` | Puzzle scoring and that every bundled solution is legal in chess.js |
+| `node test-board.mjs` | Board diff (moves, captures, castling, en passant, promotion), node reuse across moves, glide and 2 s trail timing |
 | `node openings/test-openings.mjs` | Lesson legality, spaced review, trainer invariants |
 | `node openings/test-testmode.mjs` | Test-mode lines, ordering, unlocks, next-due |
 | `node test-storage.mjs` | Guest vs signed-in storage, migration, merge, export/import |

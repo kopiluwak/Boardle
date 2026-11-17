@@ -1,11 +1,11 @@
 // Profile / sign-in / history dialog (👤). Works in both storage modes.
-import { CONFIG } from "./config.js?v=3.3";
+import { CONFIG } from "./config.js?v=3.4";
 import {
   store, status, onStorageStatus, signIn, signOut, readLog, exportHistory, importHistory,
-} from "./storage.js?v=3.3";
-import { LESSONS } from "./openings/data.js?v=3.3";
-import { progressSummary } from "./openings/trainer.js?v=3.3";
-import { orderedVariations, testSummary, RESULTS_KEY, variationById } from "./openings/testmode.js?v=3.3";
+} from "./storage.js?v=3.4";
+import { LESSONS } from "./openings/data.js?v=3.4";
+import { progressSummary } from "./openings/trainer.js?v=3.4";
+import { orderedVariations, testSummary, RESULTS_KEY, variationById } from "./openings/testmode.js?v=3.4";
 
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 

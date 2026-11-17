@@ -1,24 +1,24 @@
 // Openings tab UI — additive; puzzle mode DOM is hidden while this is active.
-import { Chess } from "../vendor/chess.js?v=3.3";
-import { LESSONS, lessonById } from "./data.js?v=3.3";
+import { Chess } from "../vendor/chess.js?v=3.4";
+import { LESSONS, lessonById } from "./data.js?v=3.4";
 import {
   buildSteps, learnerCards, gradeAttempt,
   advancePastThem, progressSummary,
-} from "./trainer.js?v=3.3";
+} from "./trainer.js?v=3.4";
 import {
   makeCard, reviewCard, noteExposure, pickSession, dueCount,
-} from "./schedule.js?v=3.3";
+} from "./schedule.js?v=3.4";
 import {
   orderedVariations, statusOf, nextTest, randomTest, recordResult, followingVariation,
   testSummary, variationById, RESULTS_KEY, TEST_TRIES, movetext,
-} from "./testmode.js?v=3.3";
+} from "./testmode.js?v=3.4";
 
-const FILES = "abcdefgh";
 const $ = (s, root = document) => root.querySelector(s);
 
 // Per-player storage (localStorage when signed out / no server; synced profile when signed in)
-import { store, logEvent } from "../storage.js?v=3.3";
-import { slidePiece, REPLY_DELAY_MS } from "../anim.js?v=3.3";
+import { store, logEvent } from "../storage.js?v=3.4";
+import { REPLY_DELAY_MS } from "../anim.js?v=3.4";
+import { renderBoard as drawBoard, pieceImg } from "../board.js?v=3.4";
 
 const CARDS_KEY = "boardle:openings:cards";
 const META_KEY = "boardle:openings:meta";
@@ -50,6 +50,12 @@ let lastMove = null;     // {from,to} highlighted on the board (the move just pl
 let replyBusy = false;   // computer is about to play the opponent's book move → input locked
 let replyTimer = null;
 let replyDelay = REPLY_DELAY_MS;
+let boardMove = null;    // {hint, animate, trail} for the next board render (the move just played)
+let dragDrop = false;    // move came from a drag-drop (piece already on its square → no glide)
+/** The next render glides from → to and starts a 2 s trail for `side` ("you" | "them"). */
+function queueMove(from, to, side, animate = true) {
+  boardMove = { hint: { from, to }, animate, trail: { side, from, to } };
+}
 
 /** Run fn after a short beat (the computer "thinking"); dropped if the session changed meanwhile. */
 function afterReply(fn) {
@@ -67,9 +73,9 @@ function afterReply(fn) {
 /** The computer plays an opponent step on the panel board (highlight + slide). */
 function playThem(step, note = true) {
   setFen(step.afterFen, { from: step.from, to: step.to });
+  queueMove(step.from, step.to, "them");
   if (note) feedback = `${feedback ? feedback + " " : ""}Opponent played <b>${step.san}</b> — ${step.idea}`;
   render();
-  slidePiece($("#board"), step.from, step.to);
 }
 const prevMoveOf = (step) => (step && step.prev ? { from: step.prev.from, to: step.prev.to } : null);
 
@@ -116,45 +122,28 @@ function lessonTitleForStep(step) {
   return L ? L.title : (lesson?.title || "Mixed");
 }
 
-function squaresInOrder() {
-  const out = [];
-  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
-    const rank = orientationColor === "w" ? 8 - r : r + 1;
-    const file = orientationColor === "w" ? f : 7 - f;
-    out.push(FILES[file] + rank);
-  }
-  return out;
-}
 
 function renderBoard() {
   const el = $("#board");
   if (!el) return;
-  el.innerHTML = "";
   const lastMv = lastMove;
   // Learn "show" phase: outline the recommended move instead of playing it for you
   const sug = (mode === "learn" && learnPhase === "show" && !replyBusy) ? currentUsStep() : null;
   const targets = (!practiceReveal && selected)
     ? game.moves({ square: selected, verbose: true }).map((m) => m.to) : [];
-  squaresInOrder().forEach((sq, i) => {
-    const d = document.createElement("div");
-    const fileIdx = FILES.indexOf(sq[0]), rank = +sq[1];
-    d.className = "sq " + ((fileIdx + rank) % 2 ? "light" : "dark");
-    d.dataset.sq = sq;
-    if (lastMv && (sq === lastMv.from || sq === lastMv.to)) d.classList.add("last");
-    if (sq === selected) d.classList.add("sel");
-    if (sug && (sq === sug.from || sq === sug.to)) d.classList.add("suggest");
-    const p = game.get(sq);
-    if (targets.includes(sq)) d.classList.add(p ? "capture" : "target");
-    if (p) {
-      const img = document.createElement("img");
-      img.src = `pieces/${p.color}${p.type.toUpperCase()}.svg`;
-      img.draggable = false; img.alt = "";
-      d.appendChild(img);
-    }
-    if (p && p.type === "k" && game.inCheck() && p.color === game.turn()) d.classList.add("check");
-    if (i % 8 === 0) d.insertAdjacentHTML("beforeend", `<span class="coord r">${rank}</span>`);
-    if (i >= 56) d.insertAdjacentHTML("beforeend", `<span class="coord f">${sq[0]}</span>`);
-    el.appendChild(d);
+  const inCheck = game.inCheck(), turn = game.turn();
+  const mv = boardMove; boardMove = null;
+  drawBoard(el, {
+    game,
+    orientation: orientationColor,
+    hint: mv && mv.hint, animate: !!(mv && mv.animate), trail: mv && mv.trail,
+    decorate: (sq, p) => [
+      lastMv && (sq === lastMv.from || sq === lastMv.to) && "last",
+      sq === selected && "sel",
+      sug && (sq === sug.from || sq === sug.to) && "suggest",
+      targets.includes(sq) && (p ? "capture" : "target"),
+      p && p.type === "k" && inCheck && p.color === turn && "check",
+    ],
   });
 }
 
@@ -215,6 +204,7 @@ function advanceLearnAfterUs(step) {
   }
   learnIdx = adv.nextIndex;
   learnPhase = "show";
+  queueMove(step.from, step.to, "you", !dragDrop);
   if (!adv.them.length) { setFen(steps[learnIdx].beforeFen, prevMoveOf(steps[learnIdx])); return; }
   setFen(step.afterFen, { from: step.from, to: step.to });
   afterReply(() => { for (const t of adv.them) playThem(t); });
@@ -271,9 +261,11 @@ function onPracticeMove(mv) {
   if (grade.ok) {
     feedback = `Correct: ${m.san}. ${step.idea}`;
     setFen(step.afterFen, { from: m.from, to: m.to });
+    queueMove(m.from, m.to, "you", !dragDrop);
   } else {
     feedback = `Expected ${step.san}. ${step.idea}`;
     setFen(step.afterFen, { from: step.from, to: step.to }); // show the correct result board
+    queueMove(step.from, step.to, "you");
   }
   render();
   return true;
@@ -333,7 +325,7 @@ function onPointerDown(e) {
   }
   if (p && p.color === game.turn()) {
     selected = sq; renderBoard();
-    const img = $(`#board [data-sq="${sq}"] img`);
+    const img = pieceImg($("#board"), sq);
     if (img) {
       const ghost = img.cloneNode(); ghost.className = "ghost";
       const w = img.getBoundingClientRect().width; ghost.style.width = ghost.style.height = w + "px";
@@ -355,7 +347,10 @@ function onPointerUp(e) {
   const { from, ghost } = drag; drag = null; ghost.remove();
   if (practiceReveal) { renderBoard(); return; }
   const sq = sqFromPoint(e.clientX, e.clientY);
-  if (sq && sq !== from) { if (!tryUserMove(from, sq)) renderBoard(); } else renderBoard();
+  if (sq && sq !== from) {
+    dragDrop = true; // dropped on the square: the piece is already there, no glide
+    try { if (!tryUserMove(from, sq)) renderBoard(); } finally { dragDrop = false; }
+  } else renderBoard();
 }
 
 function startLearn(id) {

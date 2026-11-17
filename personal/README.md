@@ -10,6 +10,7 @@ A self-contained, zero-build recreation of [Boardle](https://github.com/rorycoch
 * 4 puzzle modes like the original: **Mini** (3 moves × 3 tries), **Boardle** (5×5), **Mega** (7×7), **Maxi** (9×9).
 * Fifth tab **Openings** (`#openings`): beginner White & Black lessons with move ideas, Learn (show → hint → recall) and spaced Recall practice. Progress uses separate `localStorage` keys from puzzle stats.
 * Larger board (up to `min(90vw, calc(100vh - 220px), 680px)`), default **Carolina blue / white** squares, and a **⚙ Board settings** dialog (custom colors + presets) stored under `boardle:settings:boardColors`.
+* Pieces glide between squares (no board flash) and every move leaves a **2-second trail** (amber = you, coral = opponent/computer) on all tabs, Openings included. Respects reduced-motion settings.
 * **Openings → Test** mode: Wordle-style, same board/grid as Boardle — you play only **your own side** and the
   computer plays the opponent's book replies (short animation + last-move highlight). Find 5 of your moves in
   5 tries; each move is graded as you play it (🟩 book · 🟨 book elsewhere · ⬛ not book) and any non-🟩 move ends
@@ -85,7 +86,8 @@ original Flask API performed.
 index.html        page shell + help/stats dialogs
 style.css         layout, board, tiles (Wordle colours)
 app.js            board UI (click or drag), promotion picker, rows/submit, stats, share
-anim.js           piece slide animation + computer reply delay (Openings)
+anim.js           pure move-diff / glide / 2 s trail logic + computer reply delay
+board.js          persistent board view: reused squares + piece images, glides, last-move trail
 logic.js          pure logic: scoreGuess (same algorithm as original), day → puzzle index, emoji grid
 config.js         settings
 vendor/chess.js   chess.js 1.4.0 (BSD-2) – move legality + SAN
@@ -100,6 +102,7 @@ Dockerfile, DEPLOY_AWS.md, requirements.txt   AWS deployment (server / App Runne
 aws/                                         serverless AWS deploy: deploy.sh, destroy.sh, lambda_handler.py
 tools/build_puzzles.py   puzzle generator
 test.mjs          node sanity tests (puzzle scoring + legality)
+test-board.mjs    board diff, node reuse, glide and trail timing tests
 openings/         openings trainer (data, schedule, trainer, testmode, ui) + tests
 tests/            Python API tests
 ```

@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="boardle-version" content="3.3">
+  <meta name="boardle-version" content="3.4">
   <title>Boardle — daily chess puzzle, Wordle style</title>
   <link rel="icon" href="pieces/wN.svg">
-  <link rel="stylesheet" href="style.css?v=3.3">
+  <link rel="stylesheet" href="style.css?v=3.4">
 </head>
 <body>
   <header>
@@ -118,7 +118,7 @@
     window.addEventListener("unhandledrejection", function (e) {
       errors.push(String(e && e.reason && (e.reason.message || e.reason)));
     });
-    var FILES = ["", "index.html", "app.js", "style.css", "config.js", "logic.js", "settings.js", "storage.js", "history.js", "anim.js",
+    var FILES = ["", "index.html", "app.js", "style.css", "config.js", "logic.js", "settings.js", "storage.js", "history.js", "anim.js", "board.js",
       "openings/ui.js", "openings/data.js", "openings/trainer.js", "openings/schedule.js", "openings/testmode.js", "vendor/chess.js"];
     function freshReload(btn) {
       if (btn) { btn.disabled = true; btn.textContent = "Reloading…"; }
@@ -151,6 +151,6 @@
     });
   })();
   </script>
-  <script type="module" src="app.js?v=3.3"></script>
+  <script type="module" src="app.js?v=3.4"></script>
 </body>
 </html>

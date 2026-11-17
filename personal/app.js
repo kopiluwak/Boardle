@@ -1,15 +1,15 @@
-import { Chess } from "./vendor/chess.js?v=3.3";
-import { CONFIG } from "./config.js?v=3.3";
-import { scoreGuess, dayNumber, puzzleIndex, emojiGrid, shouldApplyStart } from "./logic.js?v=3.3";
-import { enterOpenings, leaveOpenings, openingsActive, openingsTabActive, wireOpeningsEvents } from "./openings/ui.js?v=3.3";
-import { wireSettingsUI } from "./settings.js?v=3.3";
-import { store, initStorage, logEvent } from "./storage.js?v=3.3";
-import { runKey, movetext, TEST_TRIES, TEST_MOVES, RUN_FORMAT, newAttempt, attemptMove, attemptRow } from "./openings/testmode.js?v=3.3";
-import { slidePiece, REPLY_DELAY_MS } from "./anim.js?v=3.3";
-import { wireProfileUI } from "./history.js?v=3.3";
+import { Chess } from "./vendor/chess.js?v=3.4";
+import { CONFIG } from "./config.js?v=3.4";
+import { scoreGuess, dayNumber, puzzleIndex, emojiGrid, shouldApplyStart } from "./logic.js?v=3.4";
+import { enterOpenings, leaveOpenings, openingsActive, openingsTabActive, wireOpeningsEvents } from "./openings/ui.js?v=3.4";
+import { wireSettingsUI } from "./settings.js?v=3.4";
+import { store, initStorage, logEvent } from "./storage.js?v=3.4";
+import { runKey, movetext, TEST_TRIES, TEST_MOVES, RUN_FORMAT, newAttempt, attemptMove, attemptRow } from "./openings/testmode.js?v=3.4";
+import { REPLY_DELAY_MS } from "./anim.js?v=3.4";
+import { renderBoard as drawBoard, pieceImg, clearTrails } from "./board.js?v=3.4";
+import { wireProfileUI } from "./history.js?v=3.4";
 
 const $ = (s) => document.querySelector(s);
-const FILES = "abcdefgh";
 
 let modeKey, mode, size, puzzle, day, todayNum, isToday;
 let st;            // per-puzzle state {guesses:[], results:[], done, won}
@@ -23,6 +23,14 @@ let tryPlies = [];       // SAN plies played on the board this try after v.fen (
 let cpuBusy = false;     // computer is about to move / board resetting → input locked
 let cpuTimer = null, cpuGen = 0;
 let tryMsg = "";         // short feedback line in the test bar
+let boardMove = null;    // {hint, animate, trail} for the next board render (the move just played)
+let dragDrop = false;    // the move being committed was dropped by drag (already at its square → no glide)
+/** Mark chess.js move `m` as just played: the next render glides it and starts its 2 s trail. */
+function queueMove(m, { side = null, animate = true, trail = true } = {}) {
+  if (!m) return;
+  const who = side || (m.color === orientation() ? "you" : "them");
+  boardMove = { hint: { from: m.from, to: m.to }, animate, trail: trail ? { side: who, from: m.from, to: m.to } : null };
+}
 const cache = {};
 
 // ---------- loading ----------
@@ -75,15 +83,6 @@ function resetRow() { current = []; selected = null; game = new Chess(puzzle.fen
 
 // ---------- board ----------
 const orientation = () => puzzle.fen.split(" ")[1]; // player's colour = side to move
-function squaresInOrder() {
-  const out = [];
-  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
-    const rank = orientation() === "w" ? 8 - r : r + 1;
-    const file = orientation() === "w" ? f : 7 - f;
-    out.push(FILES[file] + rank);
-  }
-  return out;
-}
 
 // ---------- Openings Test mode (same engine as the puzzle tabs) ----------
 function clearCpuTimer() { if (cpuTimer != null) clearTimeout(cpuTimer); cpuTimer = null; cpuGen++; cpuBusy = false; }
@@ -98,8 +97,8 @@ function cpuPlay(san) {
   const m = game.move(san);
   if (!m) return null;
   tryPlies.push(m.san);
+  queueMove(m, { side: "them" });
   render();
-  slidePiece($("#board"), m.from, m.to);
   return m;
 }
 
@@ -128,19 +127,22 @@ function beginTry() {
   clearCpuTimer();
   att = newAttempt();
   tryPlies = [];
+  clearTrails($("#board")); // new try: old arrows would point at pieces that are gliding home
   selected = null; pendingPromo = null;
   current = [];
   const v = testCtx.v;
   if (v.introFen && !st.done) {
     game = new Chess(v.introFen);
+    boardMove = { hint: null, animate: true, trail: null };
     render();
     cpuLater(() => {
       const m = game.move(v.introSan);
+      queueMove(m, { side: "them" });
       render();
-      if (m) slidePiece($("#board"), m.from, m.to);
     });
   } else {
     game = new Chess(v.fen);
+    boardMove = { hint: null, animate: true, trail: null }; // pieces glide back to the start
     render();
   }
 }
@@ -152,6 +154,7 @@ function onTestMove(mv) {
   if (!m) return;
   tryPlies.push(m.san);
   selected = null;
+  queueMove(m, { side: "you", animate: !dragDrop });
   const { att: nextAtt, reply } = attemptMove(v, att, m.san);
   att = nextAtt;
   current = att.moves.slice();
@@ -193,6 +196,7 @@ function endOpeningTest() {
   clearCpuTimer();
   testCtx = null;
   att = null; tryPlies = [];
+  clearTrails($("#board"));
   const tb = $("#testBar"); if (tb) { tb.hidden = true; tb.innerHTML = ""; }
 }
 /** "1.e4 e5 2.Nf3 …" with your moves bold and the computer's marked. */
@@ -252,31 +256,23 @@ function boardForView() {
 
 function renderBoard() {
   const g = boardForView();
-  const el = $("#board"); el.innerHTML = "";
   const hist = g.history({ verbose: true });
   const lastMv = hist.length ? hist[hist.length - 1]
     : (puzzle.last && !(testCtx && g.fen() !== puzzle.fen)
       ? { from: puzzle.last.slice(0, 2), to: puzzle.last.slice(2, 4) } : { from: null, to: null });
   const targets = selected ? g.moves({ square: selected, verbose: true }).map((m) => m.to) : [];
-  const order = squaresInOrder();
-  order.forEach((sq, i) => {
-    const d = document.createElement("div");
-    const fileIdx = FILES.indexOf(sq[0]), rank = +sq[1];
-    d.className = "sq " + ((fileIdx + rank) % 2 ? "light" : "dark");
-    d.dataset.sq = sq;
-    if (sq === lastMv.from || sq === lastMv.to) d.classList.add("last");
-    if (sq === selected) d.classList.add("sel");
-    const p = g.get(sq);
-    if (targets.includes(sq)) d.classList.add(p ? "capture" : "target");
-    if (p) {
-      const img = document.createElement("img");
-      img.src = `pieces/${p.color}${p.type.toUpperCase()}.svg`; img.draggable = false; img.alt = "";
-      d.appendChild(img);
-    }
-    if (p && p.type === "k" && g.inCheck() && p.color === g.turn()) d.classList.add("check");
-    if (i % 8 === 0) d.insertAdjacentHTML("beforeend", `<span class="coord r">${rank}</span>`);
-    if (i >= 56) d.insertAdjacentHTML("beforeend", `<span class="coord f">${sq[0]}</span>`);
-    el.appendChild(d);
+  const inCheck = g.inCheck(), turn = g.turn();
+  const mv = boardMove; boardMove = null;
+  drawBoard($("#board"), {
+    game: g,
+    orientation: orientation(),
+    hint: mv && mv.hint, animate: !!(mv && mv.animate), trail: mv && mv.trail,
+    decorate: (sq, p) => [
+      (sq === lastMv.from || sq === lastMv.to) && "last",
+      sq === selected && "sel",
+      targets.includes(sq) && (p ? "capture" : "target"),
+      p && p.type === "k" && inCheck && p.color === turn && "check",
+    ],
   });
 }
 
@@ -293,6 +289,7 @@ function commitMove(mv) {
   if (testCtx) return onTestMove(mv);
   const m = game.move(mv);
   current.push(m.san);
+  queueMove(m, { animate: !dragDrop });
   selected = null; render();
 }
 
@@ -326,7 +323,7 @@ function onPointerDown(e) {
   }
   if (p && p.color === game.turn()) {
     selected = sq; render();
-    const img = $(`#board [data-sq="${sq}"] img`);
+    const img = pieceImg($("#board"), sq);
     if (img) {
       const ghost = img.cloneNode(); ghost.className = "ghost";
       const w = img.getBoundingClientRect().width; ghost.style.width = ghost.style.height = w + "px";
@@ -349,7 +346,10 @@ function onPointerUp(e) {
   const { from, ghost } = drag; drag = null; ghost.remove();
   if (cpuBusy) { render(); return; }
   const sq = sqFromPoint(e.clientX, e.clientY);
-  if (sq && sq !== from) { if (!tryMove(from, sq)) render(); } else render();
+  if (sq && sq !== from) {
+    dragDrop = true; // dropped on the square: the piece is already there, no glide
+    try { if (!tryMove(from, sq)) render(); } finally { dragDrop = false; }
+  } else render();
 }
 
 // ---------- grid ----------
@@ -373,7 +373,9 @@ function renderGrid() {
 function undo() {
   if (testCtx) return; // Openings test: moves are graded instantly, no undo
   if (openingsActive() || !st || st.done || !current.length) return;
-  game.undo(); current.pop(); selected = null; render();
+  const m = game.undo(); current.pop(); selected = null;
+  if (m) boardMove = { hint: { from: m.to, to: m.from }, animate: true, trail: null };
+  render();
 }
 
 function submit() {
@@ -522,8 +524,17 @@ window.addEventListener("pointermove", onPointerMove);
 window.addEventListener("pointerup", onPointerUp);
 $("#undoBtn").onclick = undo;
 $("#submitBtn").onclick = submit;
-$("#prevBtn").onclick = () => { replayPly = Math.max(0, replayPly - 1); render(); };
-$("#nextBtn").onclick = () => { replayPly = Math.min(puzzle.moves.length, replayPly + 1); render(); };
+$("#prevBtn").onclick = () => { if (replayPly > 0) { replayPly--; boardMove = { hint: null, animate: true, trail: null }; } render(); };
+$("#nextBtn").onclick = () => {
+  if (replayPly < puzzle.moves.length) {
+    const g = new Chess(puzzle.fen);
+    for (const m of puzzle.moves.slice(0, replayPly)) g.move(m);
+    const m = g.move(puzzle.moves[replayPly]);
+    replayPly++;
+    if (m) queueMove(m, testCtx ? { side: (replayPly - 1) % 2 ? "them" : "you" } : {});
+  }
+  render();
+};
 $("#helpBtn").onclick = () => $("#help").showModal();
 $("#statsBtn").onclick = openStats;
 // Load the signed-in player's history (or Guest localStorage) before anything reads state.
