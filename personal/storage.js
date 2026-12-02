@@ -26,6 +26,7 @@ let dirty = new Set();     // keys changed since last successful sync
 let syncTimer = null;
 let syncing = null;
 let syncState = "local";   // local | synced | pending | offline | error
+let confirmed = true;      // false while running on the offline cache before /api/me answered (no PUTs yet)
 const listeners = new Set();
 
 const ls = () => { try { return globalThis.localStorage || null; } catch { return null; } };
@@ -170,7 +171,7 @@ function readCache(name) {
 }
 
 function scheduleSync(delay = 800) {
-  if (!user) return;
+  if (!user || !confirmed) return; // cache boot: writes stay in the local cache until the server confirms the session
   syncState = "pending"; emit();
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => { flush().catch(() => {}); }, delay);
@@ -178,7 +179,7 @@ function scheduleSync(delay = 800) {
 
 /** Push dirty keys now. Resolves when the server has them (or fails softly). */
 export async function flush() {
-  if (!user || !dirty.size) return true;
+  if (!user || !dirty.size || !confirmed) return true;
   if (syncing) { await syncing; if (!dirty.size) return true; }
   syncing = (async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -257,18 +258,60 @@ export function migrateGuest() {
 }
 
 /** Call once before the app reads any state. Never throws; falls back to local mode. */
+/**
+ * Synchronous start-up: if this device was signed in last time, run on that player's offline cache
+ * (boardle:u:<name>) right away so the board can paint without waiting for the network.
+ * initStorage() then confirms the session in the background (Lambda cold starts can take seconds).
+ */
+export function bootFromCache() {
+  let name = null;
+  try { name = JSON.parse(ls().getItem("boardle:lastUser")); } catch { name = null; }
+  const cached = name ? readCache(name) : null;
+  if (!name || !cached || typeof cached.data !== "object" || !cached.data) return status();
+  user = { username: name };
+  data = cached.data;
+  rev = cached.rev || 0;
+  dirty = new Set(Array.isArray(cached.dirty) ? cached.dirty : []);
+  syncState = "pending";
+  confirmed = false;
+  return status();
+}
+
+/**
+ * Confirm who is signed in (/api/me), then load their server history. Never needed for first paint:
+ * app.js renders from bootFromCache()/localStorage first and calls this without awaiting it.
+ * Resolves to { status, changed } — changed is true when the active profile or its data differ
+ * from what the app rendered with.
+ */
 export async function initStorage() {
+  const before = { user: user ? user.username : null, data: user ? JSON.stringify(data) : null };
+  const wasCacheBoot = !confirmed;
   serverInfo = null;
+  let meUser = null, answered = false;
   try {
-    const r = await api("/api/me", { timeout: 2500 });
+    const r = await api("/api/me", { timeout: 8000 });
     if (r.ok && r.json && r.json.server) {
-      serverInfo = r.json;
-      if (r.json.user) {
-        await activate(r.json.user.username);
-        if (dirty.size) scheduleSync(50);
-      }
+      serverInfo = r.json; answered = true;
+      meUser = r.json.user ? r.json.user.username : null;
     }
   } catch { serverInfo = null; }
+  if (answered && meUser) {
+    try {
+      confirmed = true;
+      await activate(meUser); // merges any offline edits saved in the cache meanwhile
+      if (dirty.size) scheduleSync(50);
+    } catch {
+      // history fetch failed: keep running on the cache, retry sync later
+      if (!user || user.username !== meUser) { user = null; data = null; }
+    }
+  } else if (answered && wasCacheBoot) {
+    // Session expired / signed out elsewhere: back to Guest (the cache stays for next sign-in)
+    user = null; data = null; rev = 0; dirty = new Set();
+  } else if (!answered && wasCacheBoot) {
+    // Server unreachable (offline / static hosting): keep the cached profile, sync later
+    syncState = "offline";
+  }
+  confirmed = true;
   if (!user) syncState = "local";
   if (typeof window !== "undefined" && window.addEventListener) {
     window.addEventListener("online", () => { if (dirty.size) flush(); });
@@ -276,11 +319,12 @@ export async function initStorage() {
     window.addEventListener("pagehide", () => { if (dirty.size) flushOnExit(); });
   }
   emit();
-  return status();
+  const after = { user: user ? user.username : null, data: user ? JSON.stringify(data) : null };
+  return { status: status(), changed: after.user !== before.user || after.data !== before.data };
 }
 
 function flushOnExit() {
-  if (!user || !dirty.size) return;
+  if (!user || !dirty.size || !confirmed) return;
   try {
     api("/api/history", { method: "PUT", body: { data: snapshotForServer(), baseRev: rev }, keepalive: true }).catch(() => {});
   } catch { /* ignore */ }
@@ -313,7 +357,7 @@ export async function signOut() {
 
 // test seam
 export const _test = {
-  reset() { user = null; data = null; rev = 0; dirty = new Set(); serverInfo = null; syncState = "local"; clearTimeout(syncTimer); },
+  reset() { user = null; data = null; rev = 0; dirty = new Set(); serverInfo = null; syncState = "local"; confirmed = true; clearTimeout(syncTimer); },
   activateWith(username, d, r = 0) { user = { username }; data = clone(d) || {}; rev = r; dirty = new Set(); },
   dirty: () => new Set(dirty),
 };

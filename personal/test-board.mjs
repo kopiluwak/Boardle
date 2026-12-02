@@ -1,7 +1,7 @@
 // node test-board.mjs — board diff / animation / trail logic (v3.4 smooth moves + 2 s trail).
 import assert from "assert";
-import { Chess } from "./vendor/chess.js?v=3.4";
-import { diffBoards, positionOf, shouldAnimate, TrailState, TRAIL_MS, SLIDE_MS, trailGeometry, squareXY, MAX_AUTO_SLIDES } from "./anim.js?v=3.4";
+import { Chess } from "./vendor/chess.js?v=3.5";
+import { diffBoards, positionOf, shouldAnimate, TrailState, TRAIL_MS, SLIDE_MS, trailGeometry, squareXY, MAX_AUTO_SLIDES } from "./anim.js?v=3.5";
 
 const after = (fen, ...sans) => { const g = new Chess(fen); let m; for (const s of sans) m = g.move(s); return { g, m }; };
 const START = new Chess().fen();
@@ -112,7 +112,7 @@ function installDom() {
   return mk;
 }
 const mk = installDom();
-const { renderBoard, pieceImg, clearTrails } = await import("./board.js?v=3.4");
+const { renderBoard, pieceImg, clearTrails } = await import("./board.js?v=3.5");
 {
   const board = mk("div");
   const g = new Chess();
@@ -157,7 +157,7 @@ const { renderBoard, pieceImg, clearTrails } = await import("./board.js?v=3.4");
   assert.strictEqual(layer.children.length, 0);
   // flipping the board rebuilds once
   renderBoard(board, { game: g, orientation: "b" });
-  assert.strictEqual(board.children[1].dataset.sq, "h1");
+  assert.strictEqual(board.children[2].dataset.sq, "h1");
 }
 console.log("board diff, glide and 2 s trail tests passed ✓");
 process.exit(0); // don't wait for the 2 s trail timers

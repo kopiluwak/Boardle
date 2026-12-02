@@ -5,10 +5,21 @@ Feature description and how to play are in [README.md](README.md). Step-by-step 
 deploy to https://ch35s.com is in [aws/README-DEPLOY.md](aws/README-DEPLOY.md). The
 single-server / Docker / App Runner alternative is in [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
-The current front-end release is **3.4** (`<meta name="boardle-version" content="3.4">`).
+The current front-end release is **3.5** (`<meta name="boardle-version" content="3.5">`).
 
 ### Changelog
 
+- **3.5** — **Hint button** under the grid: 2 hints per puzzle (every puzzle tab) and per
+  Openings Test run. The first hint on a move rings the piece to move (violet); the second shows
+  the destination and names the move. Hints used are saved with the puzzle (survive reloads) and
+  noted in history (`hints` on the log event; older entries simply lack it).
+  **Fast first paint**: the app no longer waits for `/api/me` + `/api/history` before drawing
+  (up to 2.5 s + 6 s, several seconds on a Lambda cold start, while only Undo/Submit were
+  visible). It now renders immediately from localStorage / the signed-in player's offline cache
+  and confirms the session in the background. The HTML paints a checkerboard + grid skeleton in
+  your saved colors, hides Undo/Submit until the first render, modulepreloads every module,
+  preloads the piece images, and starts the puzzle-list download in parallel with the scripts.
+  `deploy.sh` now serves `pieces/*.svg` with `Cache-Control: public, max-age=604800`.
 - **3.4** — Smooth piece movement: the board is no longer rebuilt on every render
   (that re-created all 64 squares and piece images, which caused the flash and cut
   slides short). `board.js` keeps squares and piece `<img>` nodes and glides moved
@@ -189,17 +200,18 @@ CSRF defence.
 ## Cache and versioning
 
 Every local module URL and the `style.css` / `app.js` tags in `index.html`
-carry a release stamp (`?v=3.4`). That prevents a browser from mixing an old
+carry a release stamp (`?v=3.5`), and so do the `<link rel="modulepreload">` tags. That prevents a browser from mixing an old
 cached file with a new one, which used to leave a blank board after an
 update. After editing any `.js` or `.css` (except `vendor/`), bump it:
 
 ```bash
-python3 tools/stamp_version.py 3.5
+python3 tools/stamp_version.py 3.6
 node test-version.mjs    # fails if any local import is missing the new ?v=
 ```
 
 `serve.py` and the S3 upload both send `Cache-Control: no-cache` so the
-browser revalidates (cheap 304s). If the app still fails to start,
+browser revalidates (cheap 304s). The one exception on AWS is `pieces/*.svg`
+(`public, max-age=604800`): the piece images never change between releases. If the app still fails to start,
 `index.html` shows a **Reload fresh copy** button. After any deploy or folder
 swap, hard-reload once (**Cmd+Shift+R** on a Mac, **Ctrl+Shift+R** elsewhere).
 
@@ -210,7 +222,7 @@ From `personal/`:
 ```bash
 npm test
 # same steps, without npm:
-node test.mjs && node test-board.mjs && node openings/test-openings.mjs && node openings/test-testmode.mjs \
+node test.mjs && node test-board.mjs && node test-hints.mjs && node openings/test-openings.mjs && node openings/test-testmode.mjs \
   && node test-storage.mjs && node test-version.mjs \
   && python3 -m unittest discover -s tests
 ```
@@ -219,6 +231,7 @@ node test.mjs && node test-board.mjs && node openings/test-openings.mjs && node 
 |---|---|
 | `node test.mjs` | Puzzle scoring and that every bundled solution is legal in chess.js |
 | `node test-board.mjs` | Board diff (moves, captures, castling, en passant, promotion), node reuse across moves, glide and 2 s trail timing |
+| `node test-hints.mjs` | Hint limit (2), progression, rewind target, persistence; start-up runs on the offline cache and never awaits the API |
 | `node openings/test-openings.mjs` | Lesson legality, spaced review, trainer invariants |
 | `node openings/test-testmode.mjs` | Test-mode lines, ordering, unlocks, next-due |
 | `node test-storage.mjs` | Guest vs signed-in storage, migration, merge, export/import |

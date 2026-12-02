@@ -31,6 +31,11 @@ for (const file of walk(ROOT)) {
   if (file.endsWith(".js")) browserModules.add(relative(ROOT, file));
 }
 assert.ok(checked > 20, `found ${checked} local imports`);
+// Every browser module (and chess.js) is modulepreloaded with the current stamp: no import waterfall
+for (const m of [...browserModules, "vendor/chess.js"]) {
+  assert.ok(html.includes(`<link rel="modulepreload" href="${m}?v=${version}">`), `index.html is missing <link rel="modulepreload" href="${m}?v=${version}">`);
+}
+for (const m of html.matchAll(/rel="modulepreload" href="([^"]+)"/g)) assert.ok(m[1].endsWith(`?v=${version}`), `stale modulepreload ${m[1]}`);
 // The boot guard's "Reload fresh copy" list must cover every browser module
 for (const m of browserModules) assert.ok(html.includes(`"${m}"`), `boot guard FILES list is missing ${m}`);
 console.log(`version ${version}: ${checked} local imports stamped, ${browserModules.size} modules in boot guard list ✓`);

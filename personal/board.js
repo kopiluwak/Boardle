@@ -7,7 +7,7 @@
 // Now squares are built once per orientation and piece <img> nodes are reused: a move relocates
 // the same node and glides it (FLIP transform), captured pieces fade, and only changed classes
 // are written. A 2-second fading "trail" marks the last move of each side.
-import { SLIDE_MS, TRAIL_MS, diffBoards, positionOf, shouldAnimate, squareXY, trailGeometry, TrailState } from "./anim.js?v=3.4";
+import { SLIDE_MS, TRAIL_MS, diffBoards, positionOf, shouldAnimate, squareXY, trailGeometry, TrailState } from "./anim.js?v=3.5";
 
 const FILES = "abcdefgh";
 const views = new WeakMap();
@@ -41,6 +41,9 @@ function build(el, orientation, old) {
   layer.className = "trail-layer";
   layer.setAttribute?.("aria-hidden", "true");
   el.appendChild(layer);
+  const markLayer = document.createElement("div");
+  markLayer.className = "mark-layer";
+  el.appendChild(markLayer);
   const sqEls = {}, base = {};
   squaresInOrder(orientation).forEach((sq, i) => {
     const d = document.createElement("div");
@@ -53,7 +56,7 @@ function build(el, orientation, old) {
     el.appendChild(d);
     sqEls[sq] = d;
   });
-  const view = { el, orientation, layer, sqEls, base, imgs: {}, pos: {}, moving: new Set(), trails: new TrailState(), trailEls: {}, timers: new Set() };
+  const view = { el, orientation, layer, markLayer, markKey: "", sqEls, base, imgs: {}, pos: {}, moving: new Set(), trails: new TrailState(), trailEls: {}, timers: new Set() };
   views.set(el, view);
   return view;
 }
@@ -109,9 +112,10 @@ function drawTrail(view, { side, from, to }) {
  *  hint         {from, to} of the move just played (matched first in the diff)
  *  animate      glide moved pieces (ignored for big jumps and under prefers-reduced-motion)
  *  trail        {side: "you" | "them", from, to} → start a 2 s last-move trail
+ *  marks        [{sq, cls}] persistent square markers (hint rings); redrawn only when they change
  * Returns the diff (tests / debugging).
  */
-export function renderBoard(el, { game, orientation = "w", decorate = () => [], hint = null, animate = false, trail = null } = {}) {
+export function renderBoard(el, { game, orientation = "w", decorate = () => [], hint = null, animate = false, trail = null, marks = [] } = {}) {
   if (!el || !game) return null;
   let view = views.get(el);
   if (!view || view.orientation !== orientation || (view.layer.parentNode !== undefined && view.layer.parentNode !== el)) {
@@ -175,7 +179,24 @@ export function renderBoard(el, { game, orientation = "w", decorate = () => [], 
     for (const m of diff.moves) { const img = imgs[m.to]; img.style.transition = ""; img.style.transform = ""; }
   }
   if (trail) drawTrail(view, trail);
+  drawMarks(view, marks || []);
   return diff;
+}
+
+/** Hint rings etc. — absolutely positioned above the trail, below the pieces. */
+function drawMarks(view, marks) {
+  const key = marks.map((m) => `${m.sq}:${m.cls}`).join(",");
+  if (key === view.markKey) return;
+  view.markKey = key;
+  view.markLayer.textContent = "";
+  for (const m of marks) {
+    const { col, row } = squareXY(m.sq, view.orientation);
+    const d = document.createElement("div");
+    d.className = `mark ${m.cls}`;
+    d.dataset.mark = m.sq;
+    d.style.left = `${col * 12.5}%`; d.style.top = `${row * 12.5}%`;
+    view.markLayer.appendChild(d);
+  }
 }
 
 /** Remove both trails at once (e.g. leaving a test). */

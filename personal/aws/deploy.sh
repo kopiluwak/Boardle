@@ -73,16 +73,19 @@ stage_static() {
 upload_static() {
   stage_static
   say "Uploading static files to s3://$BUCKET"
-  local site="$WORK/site" pair ext ctype
-  # One pass per file type so each gets the right Content-Type. Everything is "no-cache":
-  # browsers revalidate (cheap 304s) so an update never mixes old and new modules.
+  local site="$WORK/site" pair ext ctype cc
+  # One pass per file type so each gets the right Content-Type. Code, HTML and puzzle data are
+  # "no-cache": browsers revalidate (cheap 304s) so an update never mixes old and new modules.
+  # The piece SVGs never change between releases, so browsers may keep them for a week
+  # (fewer requests on every visit; CloudFront's own copy is still invalidated on each deploy).
   for pair in "html|text/html; charset=utf-8" "js|text/javascript; charset=utf-8" \
               "css|text/css; charset=utf-8" "json|application/json" "svg|image/svg+xml" \
               "png|image/png" "ico|image/x-icon" "webmanifest|application/manifest+json" "woff2|font/woff2"; do
-    ext="${pair%%|*}"; ctype="${pair#*|}"
+    ext="${pair%%|*}"; ctype="${pair#*|}"; cc="no-cache"
+    if [ "$ext" = "svg" ]; then cc="public, max-age=604800"; fi
     if [ -n "$(find "$site" -type f -name "*.${ext}" | head -n 1)" ]; then
       aws s3 cp "$site" "s3://$BUCKET" --region "$REGION" --recursive --only-show-errors \
-        --exclude '*' --include "*.${ext}" --content-type "$ctype" --cache-control "no-cache"
+        --exclude '*' --include "*.${ext}" --content-type "$ctype" --cache-control "$cc"
     fi
   done
   # Remove files that no longer exist locally (uploads nothing new: sizes already match).

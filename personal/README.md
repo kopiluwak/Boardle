@@ -11,6 +11,7 @@ A self-contained, zero-build recreation of [Boardle](https://github.com/rorycoch
 * Fifth tab **Openings** (`#openings`): beginner White & Black lessons with move ideas, Learn (show → hint → recall) and spaced Recall practice. Progress uses separate `localStorage` keys from puzzle stats.
 * Larger board (up to `min(90vw, calc(100vh - 220px), 680px)`), default **Carolina blue / white** squares, and a **⚙ Board settings** dialog (custom colors + presets) stored under `boardle:settings:boardColors`.
 * Pieces glide between squares (no board flash) and every move leaves a **2-second trail** (amber = you, coral = opponent/computer) on all tabs, Openings included. Respects reduced-motion settings.
+* **💡 Hint** (under the grid): up to 2 per puzzle on every puzzle tab and per Openings Test run. Hint 1 rings the piece to move, hint 2 also marks its destination and names the move; if your row already has a wrong move, the hint undoes back to it. The count is saved with the puzzle and shown in history (💡n) and the share text. Not shown in Learn/Recall (they have their own hints).
 * **Openings → Test** mode: Wordle-style, same board/grid as Boardle — you play only **your own side** and the
   computer plays the opponent's book replies (short animation + last-move highlight). Find 5 of your moves in
   5 tries; each move is graded as you play it (🟩 book · 🟨 book elsewhere · ⬛ not book) and any non-🟩 move ends
@@ -87,7 +88,8 @@ index.html        page shell + help/stats dialogs
 style.css         layout, board, tiles (Wordle colours)
 app.js            board UI (click or drag), promotion picker, rows/submit, stats, share
 anim.js           pure move-diff / glide / 2 s trail logic + computer reply delay
-board.js          persistent board view: reused squares + piece images, glides, last-move trail
+board.js          persistent board view: reused squares + piece images, glides, last-move trail, hint rings
+hints.js          hint rules: 2 per puzzle, piece → destination, saved in the puzzle state
 logic.js          pure logic: scoreGuess (same algorithm as original), day → puzzle index, emoji grid
 config.js         settings
 vendor/chess.js   chess.js 1.4.0 (BSD-2) – move legality + SAN
@@ -103,6 +105,7 @@ aws/                                         serverless AWS deploy: deploy.sh, d
 tools/build_puzzles.py   puzzle generator
 test.mjs          node sanity tests (puzzle scoring + legality)
 test-board.mjs    board diff, node reuse, glide and trail timing tests
+test-hints.mjs    hint limits/persistence + start-up never waits for the API
 openings/         openings trainer (data, schedule, trainer, testmode, ui) + tests
 tests/            Python API tests
 ```

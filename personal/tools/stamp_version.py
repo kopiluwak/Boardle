@@ -8,7 +8,8 @@ Last-Modified, so browsers apply heuristic caching). If even one old module mixe
 new ones, the import graph fails to link and the page never starts. Giving every
 release its own URLs (./data.js?v=3.2) makes old and new copies impossible to mix.
 Rewrites: relative import/export specifiers in *.js/*.mjs (not vendor/), plus the
-app.js / style.css references and the boardle-version meta tag in index.html.
+app.js / style.css references, the <link rel=modulepreload> hints and the boardle-version
+meta tag in index.html.
 """
 import pathlib
 import re
@@ -32,6 +33,7 @@ def stamp(version):
     s = idx.read_text(encoding="utf-8")
     t = re.sub(r'href="style\.css(?:\?v=[^"]*)?"', f'href="style.css?v={version}"', s)
     t = re.sub(r'src="app\.js(?:\?v=[^"]*)?"', f'src="app.js?v={version}"', t)
+    t = re.sub(r'(<link rel="modulepreload" href="[^"?]+\.js)(?:\?v=[^"]*)?"', lambda m: f'{m.group(1)}?v={version}"', t)
     t = re.sub(r'<meta name="boardle-version" content="[^"]*">', f'<meta name="boardle-version" content="{version}">', t)
     if t != s:
         idx.write_text(t, encoding="utf-8")

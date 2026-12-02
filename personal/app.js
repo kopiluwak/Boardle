@@ -1,13 +1,14 @@
-import { Chess } from "./vendor/chess.js?v=3.4";
-import { CONFIG } from "./config.js?v=3.4";
-import { scoreGuess, dayNumber, puzzleIndex, emojiGrid, shouldApplyStart } from "./logic.js?v=3.4";
-import { enterOpenings, leaveOpenings, openingsActive, openingsTabActive, wireOpeningsEvents } from "./openings/ui.js?v=3.4";
-import { wireSettingsUI } from "./settings.js?v=3.4";
-import { store, initStorage, logEvent } from "./storage.js?v=3.4";
-import { runKey, movetext, TEST_TRIES, TEST_MOVES, RUN_FORMAT, newAttempt, attemptMove, attemptRow } from "./openings/testmode.js?v=3.4";
-import { REPLY_DELAY_MS } from "./anim.js?v=3.4";
-import { renderBoard as drawBoard, pieceImg, clearTrails } from "./board.js?v=3.4";
-import { wireProfileUI } from "./history.js?v=3.4";
+import { Chess } from "./vendor/chess.js?v=3.5";
+import { CONFIG } from "./config.js?v=3.5";
+import { scoreGuess, dayNumber, puzzleIndex, emojiGrid, shouldApplyStart } from "./logic.js?v=3.5";
+import { enterOpenings, leaveOpenings, openingsActive, openingsTabActive, wireOpeningsEvents, refreshOpenings } from "./openings/ui.js?v=3.5";
+import { wireSettingsUI, applyBoardColors, loadBoardColors } from "./settings.js?v=3.5";
+import { store, initStorage, bootFromCache, logEvent } from "./storage.js?v=3.5";
+import { MAX_HINTS, hintsUsed, hintsLeft, puzzleHintTarget, canHint, takeHint, hintView, hintLabel } from "./hints.js?v=3.5";
+import { runKey, movetext, TEST_TRIES, TEST_MOVES, RUN_FORMAT, newAttempt, attemptMove, attemptRow } from "./openings/testmode.js?v=3.5";
+import { REPLY_DELAY_MS } from "./anim.js?v=3.5";
+import { renderBoard as drawBoard, pieceImg, clearTrails } from "./board.js?v=3.5";
+import { wireProfileUI } from "./history.js?v=3.5";
 
 const $ = (s) => document.querySelector(s);
 
@@ -35,7 +36,13 @@ const cache = {};
 
 // ---------- loading ----------
 async function loadPuzzles(n) {
-  if (!cache[n]) cache[n] = await (await fetch(`puzzles/${n}.json`)).json();
+  if (!cache[n]) {
+    // index.html starts this fetch while the modules are still loading (see its inline script)
+    const early = window.__boardlePrefetch && window.__boardlePrefetch[n];
+    let list = null;
+    if (early) { try { list = await early; } catch { list = null; } }
+    cache[n] = Array.isArray(list) && list.length ? list : await (await fetch(`puzzles/${n}.json`)).json();
+  }
   return cache[n];
 }
 
@@ -177,7 +184,7 @@ function onTestMove(mv) {
   const won = att.won;
   if (won || rows >= TEST_TRIES) {
     st.done = true; st.won = won; replayPly = v.plies.length; // show the whole line's final position
-    testCtx.finished = testCtx.cb.onFinish(won, rows) || null;
+    testCtx.finished = testCtx.cb.onFinish(won, rows, hintsUsed(st)) || null;
     store.remove(stateKey()); // results recorded; next start is a fresh attempt
     tryMsg = won ? `✓ ${m.san} — solved! Full line below.` : `${m.san} isn't the book move. Out of tries — the line is shown below.`;
     current = [];
@@ -263,8 +270,10 @@ function renderBoard() {
   const targets = selected ? g.moves({ square: selected, verbose: true }).map((m) => m.to) : [];
   const inCheck = g.inCheck(), turn = g.turn();
   const mv = boardMove; boardMove = null;
+  const hc = st.done ? null : hintContext();
+  const marks = hc && hc.onBoard ? hintView(st, hc.ply, hc.move).marks : [];
   drawBoard($("#board"), {
-    game: g,
+    game: g, marks,
     orientation: orientation(),
     hint: mv && mv.hint, animate: !!(mv && mv.animate), trail: mv && mv.trail,
     decorate: (sq, p) => [
@@ -352,6 +361,51 @@ function onPointerUp(e) {
   } else render();
 }
 
+// ---------- hints (2 per puzzle / Openings Test run) ----------
+/** The move the next hint is about, or null when no hint applies right now. */
+function hintContext() {
+  if (!st || st.done || !puzzle || openingsActive()) return null;
+  if (testCtx) {
+    if (!att || att.over || cpuBusy) return null;
+    const san = testCtx.v.solution[att.k];
+    let move = null;
+    try { move = new Chess(game.fen()).move(san); } catch { move = null; }
+    return move ? { ply: att.k, move, rewind: false, onBoard: true } : null;
+  }
+  const t = puzzleHintTarget(puzzle.moves, current);
+  if (!t) return null;
+  const g = new Chess(puzzle.fen);
+  let move = null;
+  try { for (const m of puzzle.moves.slice(0, t.ply)) g.move(m); move = g.move(puzzle.moves[t.ply]); } catch { move = null; }
+  return move ? { ply: t.ply, move, rewind: t.rewind, onBoard: current.length === t.ply } : null;
+}
+function useHint() {
+  const ctx = hintContext();
+  if (!ctx || !canHint(st, ctx.ply)) return;
+  if (ctx.rewind) { // the row already has a wrong move at this point: undo back to it first
+    while (current.length > ctx.ply) { game.undo(); current.pop(); }
+    boardMove = { hint: null, animate: true, trail: null };
+  }
+  const r = takeHint(st, ctx.ply);
+  if (!r) return;
+  st = r.st;
+  selected = null;
+  store.set(stateKey(), st);
+  render();
+}
+function renderHint() {
+  const btn = $("#hintBtn"), msg = $("#hintMsg");
+  if (!btn) return;
+  const ctx = hintContext();
+  btn.textContent = hintLabel(st);
+  btn.disabled = !ctx || !canHint(st, ctx.ply);
+  btn.title = st && st.done ? "Puzzle finished" : (hintsLeft(st) ? `Up to ${MAX_HINTS} hints per puzzle` : "No hints left for this puzzle");
+  const view = ctx && ctx.onBoard ? hintView(st, ctx.ply, ctx.move) : { text: "" };
+  let text = view.text;
+  if (!text && st && !st.done && !hintsLeft(st)) text = "No hints left for this puzzle.";
+  if (msg) msg.textContent = text;
+}
+
 // ---------- grid ----------
 function renderGrid() {
   const el = $("#grid"); el.innerHTML = ""; el.style.setProperty("--n", size);
@@ -390,10 +444,10 @@ function submit() {
   if (won || rows >= size) {
     st.done = true; st.won = won; replayPly = 0;
     if (testCtx) {
-      testCtx.finished = testCtx.cb.onFinish(won, rows) || null;
+      testCtx.finished = testCtx.cb.onFinish(won, rows, hintsUsed(st)) || null;
     } else {
       if (isToday) updateStats(won, rows);
-      logEvent({ kind: "puzzle", mode: modeKey, day, id: puzzle.id, won, tries: rows, size, archive: !isToday });
+      logEvent({ kind: "puzzle", mode: modeKey, day, id: puzzle.id, won, tries: rows, size, archive: !isToday, hints: hintsUsed(st) });
     }
   }
   if (testCtx && st.done) store.remove(stateKey()); // results recorded; next start is a fresh attempt
@@ -416,7 +470,7 @@ function updateStats(won, rows) {
 }
 
 function shareText() {
-  const rows = st.won ? st.guesses.length / size : "X";
+  const rows = (st.won ? st.guesses.length / size : "X") + (hintsUsed(st) ? ` 💡${hintsUsed(st)}` : "");
   if (testCtx) {
     const v = testCtx.v;
     return `${CONFIG.title} Openings · ${v.lessonTitle} — ${v.main ? "main line" : `${v.name} ${v.branch}`} ${rows}/${size}\n` +
@@ -507,6 +561,7 @@ function render() {
     $("#info").innerHTML = `#${day}${isToday ? "" : " (archive)"} · ${turn} to move · find the next ${size} moves (both sides) · rating ${puzzle.rating}`;
   }
   renderTestBar();
+  renderHint();
   $("#controls").hidden = st.done || !!testCtx; // tests grade each move instantly (no Submit/Undo)
   $("#replay").hidden = !st.done;
   $("#submitBtn").disabled = !(rowFull() && current.length);
@@ -537,13 +592,20 @@ $("#nextBtn").onclick = () => {
 };
 $("#helpBtn").onclick = () => $("#help").showModal();
 $("#statsBtn").onclick = openStats;
+$("#hintBtn").onclick = useHint;
 // Load the signed-in player's history (or Guest localStorage) before anything reads state.
 // Each init step is isolated so a failure in one (bad old localStorage, server hiccup,
 // settings/profile UI) can never leave the board blank.
 function safely(label, fn) {
   try { return fn(); } catch (err) { console.error(`[boardle] ${label} failed:`, err); return undefined; }
 }
-try { await initStorage(); } catch (err) { console.error("[boardle] storage init failed:", err); }
+// Never wait for the network before painting: run on the offline cache / localStorage now and let
+// /api/me + /api/history (seconds on a Lambda cold start) finish in the background.
+safely("storage", () => bootFromCache());
+const storageReady = Promise.resolve().then(() => initStorage()).catch((err) => {
+  console.error("[boardle] storage init failed:", err); return null;
+});
+window.__boardleStorageReady = storageReady;
 safely("settings", () => wireSettingsUI({ $, toast }));
 safely("profile", () => wireProfileUI({ $, toast }));
 document.querySelectorAll("dialog .close").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
@@ -566,7 +628,16 @@ safely("help", () => {
   }
 });
 window.__boardleBooted = true;
-Promise.resolve().then(start).catch((err) => {
+const firstStart = Promise.resolve().then(start).then(() => document.documentElement.classList.remove("booting"));
+storageReady.then((res) => firstStart.then(() => {
+  if (!res || !res.changed) return;
+  // The server copy differs from what we painted (other device, or signed out): refresh quietly.
+  safely("colors", () => applyBoardColors(loadBoardColors()));
+  if (openingsTabActive()) { safely("openings", () => refreshOpenings()); return; }
+  if (testCtx || current.length || drag || pendingPromo) return; // never yank a row in progress
+  start();
+})).catch(() => {});
+firstStart.catch((err) => {
   console.error("[boardle] start failed:", err);
   if (window.__boardleBootFailed) { window.__boardleBooted = false; window.__boardleBootFailed(String(err && err.message || err)); }
 });

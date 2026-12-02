@@ -129,6 +129,9 @@ class DeployScriptTest(unittest.TestCase):
         uploads = {u[0]: (u[1], u[2]) for u in state["uploads"]}
         self.assertEqual(uploads["*.html"], ("text/html; charset=utf-8", "no-cache"))
         self.assertEqual(uploads["*.js"][0], "text/javascript; charset=utf-8")
+        self.assertEqual(uploads["*.js"][1], "no-cache")
+        self.assertEqual(uploads["*.json"][1], "no-cache")
+        self.assertEqual(uploads["*.svg"], ("image/svg+xml", "public, max-age=604800"))
         staged = [c for c in self.calls() if c.startswith("s3 cp")]
         self.assertTrue(staged)
 

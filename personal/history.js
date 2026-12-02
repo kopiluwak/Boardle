@@ -1,22 +1,24 @@
 // Profile / sign-in / history dialog (👤). Works in both storage modes.
-import { CONFIG } from "./config.js?v=3.4";
+import { CONFIG } from "./config.js?v=3.5";
 import {
   store, status, onStorageStatus, signIn, signOut, readLog, exportHistory, importHistory,
-} from "./storage.js?v=3.4";
-import { LESSONS } from "./openings/data.js?v=3.4";
-import { progressSummary } from "./openings/trainer.js?v=3.4";
-import { orderedVariations, testSummary, RESULTS_KEY, variationById } from "./openings/testmode.js?v=3.4";
+} from "./storage.js?v=3.5";
+import { LESSONS } from "./openings/data.js?v=3.5";
+import { progressSummary } from "./openings/trainer.js?v=3.5";
+import { orderedVariations, testSummary, RESULTS_KEY, variationById } from "./openings/testmode.js?v=3.5";
 
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const hintNote = (e) => (e.hints ? ` · 💡${e.hints}` : ""); // older events have no "hints" field
 
 export function describeEvent(e) {
   if (e.kind === "puzzle") {
     const label = CONFIG.modes[e.mode]?.label || e.mode;
-    return { what: `${label} #${e.day}${e.archive ? " (archive)" : ""}`, result: e.won ? `✓ ${e.tries}/${e.size}` : `✗ X/${e.size}` };
+    return { what: `${label} #${e.day}${e.archive ? " (archive)" : ""}`, result: (e.won ? `✓ ${e.tries}/${e.size}` : `✗ X/${e.size}`) + hintNote(e) };
   }
   if (e.kind === "opening-test") {
     const v = variationById(e.variation);
-    return { what: `Test · ${v ? v.title : e.title || e.variation}`, result: e.won ? `✓ ${e.tries}/5` : "✗ X/5" };
+    return { what: `Test · ${v ? v.title : e.title || e.variation}`, result: (e.won ? `✓ ${e.tries}/5` : "✗ X/5") + hintNote(e) };
   }
   if (e.kind === "opening-learn") return { what: `Learn · ${e.title || e.lesson}`, result: "finished" };
   return { what: e.kind || "event", result: "" };

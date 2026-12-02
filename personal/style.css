@@ -226,3 +226,34 @@ dialog a { color:#8ab4f8; }
 #testBar .tb-msg { margin-top:6px; font-size:.92rem; color:#e8e8e8; }
 #solution span.cpu { font-style:italic; opacity:.85; }
 .op-cpu-note { font-size:.85rem; margin:4px 0; }
+
+/* ---- v3.5: first paint (before app.js runs) ---- */
+/* Checkerboard skeleton in the board's exact footprint, in the saved colors (index.html applies them
+   before the first frame); replaced by the real squares as soon as board.js builds them. */
+#board:empty { background:repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 25% 25%; }
+#grid:empty { background:
+  repeating-linear-gradient(90deg, transparent 0 calc(20% - 5px), var(--bg) calc(20% - 5px) 20%),
+  repeating-linear-gradient(0deg, transparent 0 calc(20% - 5px), var(--bg) calc(20% - 5px) 20%), #2a2a2c;
+  border-radius:3px; opacity:.55; }
+/* Controls keep their space but stay invisible until the first render decides what to show */
+html.booting .boot-hide { visibility:hidden; }
+
+/* ---- v3.5: hints ---- */
+:root { --hint:#C04DFF; }
+.hint-row { display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap; }
+.hint-row[hidden] { display:none; }
+#hintBtn { flex:0 0 auto; background:#3b2a52; border:1px solid #6d46a3; }
+#hintBtn:not(:disabled):hover { background:#4a3368; }
+#hintMsg { flex:1 1 180px; color:#e3d2ff; font-size:.9rem; line-height:1.3; min-height:1.3em; }
+.mark-layer { position:absolute; inset:0; z-index:2; pointer-events:none; }
+.mark { position:absolute; width:12.5%; height:12.5%; box-sizing:border-box; }
+/* violet: distinct from the amber/coral trail, yellow last move, green suggestion and the tile colors;
+   the dark outline keeps it readable on any custom board color */
+.mark.hint-from { border:4px solid var(--hint); box-shadow:inset 0 0 0 2px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.35), inset 0 0 14px 2px rgba(192,77,255,.55); animation:hintPulse 1.4s ease-in-out infinite; }
+.mark.hint-to::after { content:""; position:absolute; inset:30%; border-radius:50%; background:var(--hint); box-shadow:0 0 0 3px rgba(0,0,0,.3); }
+.mark.hint-to { border:3px dashed var(--hint); }
+@keyframes hintPulse { 50% { box-shadow:inset 0 0 0 2px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.35), inset 0 0 22px 6px rgba(192,77,255,.75); } }
+@media (prefers-reduced-motion: reduce) { .mark.hint-from { animation:none; } }
+@media (max-width: 560px) { #hintBtn { flex:1 1 100%; } #hintMsg { flex-basis:100%; text-align:center; } }
+/* phones: the info line wraps to two lines, reserve them so the board doesn't shift on first render */
+@media (max-width: 560px) { #info { line-height:1.3; min-height:2.6em; } }

@@ -1,24 +1,24 @@
 // Openings tab UI — additive; puzzle mode DOM is hidden while this is active.
-import { Chess } from "../vendor/chess.js?v=3.4";
-import { LESSONS, lessonById } from "./data.js?v=3.4";
+import { Chess } from "../vendor/chess.js?v=3.5";
+import { LESSONS, lessonById } from "./data.js?v=3.5";
 import {
   buildSteps, learnerCards, gradeAttempt,
   advancePastThem, progressSummary,
-} from "./trainer.js?v=3.4";
+} from "./trainer.js?v=3.5";
 import {
   makeCard, reviewCard, noteExposure, pickSession, dueCount,
-} from "./schedule.js?v=3.4";
+} from "./schedule.js?v=3.5";
 import {
   orderedVariations, statusOf, nextTest, randomTest, recordResult, followingVariation,
   testSummary, variationById, RESULTS_KEY, TEST_TRIES, movetext,
-} from "./testmode.js?v=3.4";
+} from "./testmode.js?v=3.5";
 
 const $ = (s, root = document) => root.querySelector(s);
 
 // Per-player storage (localStorage when signed out / no server; synced profile when signed in)
-import { store, logEvent } from "../storage.js?v=3.4";
-import { REPLY_DELAY_MS } from "../anim.js?v=3.4";
-import { renderBoard as drawBoard, pieceImg } from "../board.js?v=3.4";
+import { store, logEvent } from "../storage.js?v=3.5";
+import { REPLY_DELAY_MS } from "../anim.js?v=3.5";
+import { renderBoard as drawBoard, pieceImg } from "../board.js?v=3.5";
 
 const CARDS_KEY = "boardle:openings:cards";
 const META_KEY = "boardle:openings:meta";
@@ -657,7 +657,7 @@ function startTest(v) {
   mode = "test";
   $("#openingsPanel")?.classList.add("hidden");
   hooks.startTest(v, {
-    onFinish: (won, tries) => finishTest(v, won, tries),
+    onFinish: (won, tries, hints = 0) => finishTest(v, won, tries, hints),
     onExit: () => showTests(testLessonId),
     nextAfter: () => nextAfter(v),
     pickNext: (kind) => (kind === "random" ? randomTest(testResults(), testLessonId) : nextTest(testResults(), testLessonId)),
@@ -677,11 +677,11 @@ function nextAfter(v) {
 }
 
 /** Record a finished test: per-variation results + history log. Returns the updated record. */
-function finishTest(v, won, tries) {
+function finishTest(v, won, tries, hints = 0) {
   const date = new Date().toISOString();
   const results = recordResult(testResults(), v.id, { solved: won, tries, date });
   store.set(RESULTS_KEY, results);
-  logEvent({ kind: "opening-test", lesson: v.lessonId, variation: v.id, title: v.title, won: !!won, tries });
+  logEvent({ kind: "opening-test", lesson: v.lessonId, variation: v.id, title: v.title, won: !!won, tries, ...(hints ? { hints } : {}) });
   const follow = followingVariation(v.id);
   const unlocked = won && follow && !(testResults()[follow.id]?.attempts?.length);
   return { record: results[v.id], unlocked: unlocked ? follow : null };
@@ -765,6 +765,12 @@ function onKey(e) {
   if (document.querySelector("dialog[open]")) return;
   if (e.key === "Enter" && mode === "learn" && learnPhase === "show") learnContinue();
   if (e.key === "Enter" && mode === "practice" && practiceReveal) practiceNext();
+}
+
+/** Storage finished loading in the background: redraw list views (never interrupts a Learn/Recall session). */
+export function refreshOpenings() {
+  if (!active || (mode !== "catalog" && mode !== "tests")) return;
+  render();
 }
 
 /** True while the Openings panel owns the board (false during a Test run, which uses the puzzle engine). */

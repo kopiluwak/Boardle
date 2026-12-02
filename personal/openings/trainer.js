@@ -1,6 +1,6 @@
 // Pure openings trainer logic (no DOM). Builds positions from lesson lines.
 
-import { Chess } from "../vendor/chess.js?v=3.4";
+import { Chess } from "../vendor/chess.js?v=3.5";
 
 /**
  * Apply a SAN move; throws if illegal.

@@ -16,6 +16,9 @@ accounts, and a serverless AWS deploy aimed at [ch35s.com](https://ch35s.com).
   dialog for custom colors (saved under `boardle:settings:boardColors`).
 - Smooth piece glides (no board flash) and a **2-second last-move trail** on
   every tab — amber for your moves, coral for the opponent/computer (v3.4).
+- **💡 Hint** button under the grid: 2 per puzzle / Openings Test run (piece first,
+  then the destination), saved with the puzzle. The board paints instantly; sign-in
+  and history load in the background (v3.5).
 - **Openings** tab with Learn, Recall, and Test. Test is Wordle-style: 5 of
   your moves, 5 chances; the computer plays the opponent’s book replies
   (~0.5 s delay). Main line first, then sidelines by popularity, with spaced
@@ -51,7 +54,7 @@ From `personal/`:
 ```bash
 npm test
 # or the same steps:
-node test.mjs && node test-board.mjs && node openings/test-openings.mjs && node openings/test-testmode.mjs \
+node test.mjs && node test-board.mjs && node test-hints.mjs && node openings/test-openings.mjs && node openings/test-testmode.mjs \
   && node test-storage.mjs && node test-version.mjs \
   && python3 -m unittest discover -s tests
 ```
