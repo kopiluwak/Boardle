@@ -4,6 +4,9 @@
   --light:#FFFFFF; --dark:#4B9CD3; --accent:#538D4E;
   --hl-last:rgba(255, 200, 0, 0.42);
   --hl-sel:rgba(255, 170, 0, 0.50);
+  /* 2 s last-move trail: amber for your moves, coral for the opponent/computer (reads on blue, white & custom colors) */
+  --trail-you:#FFB300;
+  --trail-them:#FF5A36;
   --move-dot:rgba(20, 35, 55, 0.38);
   --move-ring:rgba(20, 35, 55, 0.42);
   --coord-on-light:var(--dark);
@@ -33,6 +36,7 @@ main { display:flex; gap:24px; justify-content:center; align-items:flex-start; p
 .right { width:var(--panel-size); max-width:100%; }
 #boardWrap { position:relative; width:100%; }
 #board {
+  position:relative;
   display:grid;
   grid-template-columns:repeat(8,minmax(0,1fr));
   grid-template-rows:repeat(8,minmax(0,1fr));
@@ -56,13 +60,32 @@ main { display:flex; gap:24px; justify-content:center; align-items:flex-start; p
   object-fit:contain;
   display:block;
   position:relative;
-  z-index:1;
+  z-index:3;
   cursor:grab;
   pointer-events:none;
+  -webkit-user-drag:none;
 }
-.sq.target::after { content:""; position:absolute; width:28%; height:28%; border-radius:50%; background:var(--move-dot); z-index:2; }
-.sq.capture::after { content:""; position:absolute; inset:0; border-radius:50%; border:5px solid var(--move-ring); z-index:2; box-sizing:border-box; }
-.coord { position:absolute; font-size:.7rem; font-weight:700; z-index:2; pointer-events:none; }
+/* gliding piece flies over its neighbours (square is NOT a stacking context, so the trail stays visible) */
+.sq.moving { overflow:visible; }
+.sq.moving img { z-index:5; will-change:transform; }
+.sq img.captured { opacity:0; transition:opacity .2s ease-out; z-index:2; }
+/* Last-move trail: above square colours / last-move tint, below pieces and move hints */
+.trail-layer { position:absolute; inset:0; z-index:1; pointer-events:none; }
+.trail { position:absolute; inset:0; animation:trailFade 2s cubic-bezier(.4,0,.6,1) forwards; }
+.trail-you { color:var(--trail-you); }
+.trail-them { color:var(--trail-them); }
+.trail-sq { position:absolute; width:12.5%; height:12.5%; background:currentColor; background:color-mix(in srgb, currentColor 42%, transparent); box-shadow:inset 0 0 0 3px currentColor; }
+.trail-sq.from { background:color-mix(in srgb, currentColor 26%, transparent); }
+.trail-line { position:absolute; height:1.7%; background:currentColor; border-radius:999px; transform-origin:0 50%; opacity:.85; box-shadow:0 0 0 1px rgba(0,0,0,.18); }
+.trail-head { position:absolute; width:4.2%; height:4.2%; background:currentColor; clip-path:polygon(0 0, 100% 50%, 0 100%); opacity:.9; }
+@keyframes trailFade { 0% { opacity:1; } 55% { opacity:.75; } 100% { opacity:0; } }
+@media (prefers-reduced-motion: reduce) {
+  .trail { animation:none; opacity:.85; } /* still shown for 2 s, just without the fade */
+  .sq img.captured { transition:none; }
+}
+.sq.target::after { content:""; position:absolute; width:28%; height:28%; border-radius:50%; background:var(--move-dot); z-index:4; }
+.sq.capture::after { content:""; position:absolute; inset:0; border-radius:50%; border:5px solid var(--move-ring); z-index:4; box-sizing:border-box; }
+.coord { position:absolute; font-size:.7rem; font-weight:700; z-index:4; pointer-events:none; }
 .coord.r { top:2px; left:3px; } .coord.f { bottom:1px; right:3px; }
 .sq.light .coord { color:var(--coord-on-light); } .sq.dark .coord { color:var(--coord-on-dark); }
 .ghost { position:fixed; pointer-events:none; z-index:100; }
@@ -190,3 +213,47 @@ dialog a { color:#8ab4f8; }
 .pf-scroll { max-height:220px; overflow:auto; }
 .nowrap { white-space:nowrap; }
 #profile h4 { margin:16px 0 6px; }
+
+/* v3.2 — computer plays the opponent */
+.sq.suggest::after { content:""; position:absolute; inset:3px; border:4px solid rgba(20, 160, 80, .85); border-radius:6px; z-index:4; pointer-events:none; }
+.tile.skip { background:transparent; border-color:#2a2a2c; border-style:dashed; color:transparent; }
+#testBar .tb-moves { margin-top:6px; font-size:.95rem; line-height:1.6; }
+#testBar .tb-moves .mvnum { color:var(--muted); margin-right:2px; }
+#testBar .tb-moves .mv.pre { color:#aab; }
+#testBar .tb-moves .mv.you { font-weight:700; color:#fff; }
+#testBar .tb-moves .mv.cpu { color:#9cc9ee; font-style:italic; }
+#testBar .tb-moves .mv.cpu::before { content:"🤖"; font-style:normal; font-size:.75em; margin-right:2px; }
+#testBar .tb-msg { margin-top:6px; font-size:.92rem; color:#e8e8e8; }
+#solution span.cpu { font-style:italic; opacity:.85; }
+.op-cpu-note { font-size:.85rem; margin:4px 0; }
+
+/* ---- v3.5: first paint (before app.js runs) ---- */
+/* Checkerboard skeleton in the board's exact footprint, in the saved colors (index.html applies them
+   before the first frame); replaced by the real squares as soon as board.js builds them. */
+#board:empty { background:repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 25% 25%; }
+#grid:empty { background:
+  repeating-linear-gradient(90deg, transparent 0 calc(20% - 5px), var(--bg) calc(20% - 5px) 20%),
+  repeating-linear-gradient(0deg, transparent 0 calc(20% - 5px), var(--bg) calc(20% - 5px) 20%), #2a2a2c;
+  border-radius:3px; opacity:.55; }
+/* Controls keep their space but stay invisible until the first render decides what to show */
+html.booting .boot-hide { visibility:hidden; }
+
+/* ---- v3.5: hints ---- */
+:root { --hint:#C04DFF; }
+.hint-row { display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap; }
+.hint-row[hidden] { display:none; }
+#hintBtn { flex:0 0 auto; background:#3b2a52; border:1px solid #6d46a3; }
+#hintBtn:not(:disabled):hover { background:#4a3368; }
+#hintMsg { flex:1 1 180px; color:#e3d2ff; font-size:.9rem; line-height:1.3; min-height:1.3em; }
+.mark-layer { position:absolute; inset:0; z-index:2; pointer-events:none; }
+.mark { position:absolute; width:12.5%; height:12.5%; box-sizing:border-box; }
+/* violet: distinct from the amber/coral trail, yellow last move, green suggestion and the tile colors;
+   the dark outline keeps it readable on any custom board color */
+.mark.hint-from { border:4px solid var(--hint); box-shadow:inset 0 0 0 2px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.35), inset 0 0 14px 2px rgba(192,77,255,.55); animation:hintPulse 1.4s ease-in-out infinite; }
+.mark.hint-to::after { content:""; position:absolute; inset:30%; border-radius:50%; background:var(--hint); box-shadow:0 0 0 3px rgba(0,0,0,.3); }
+.mark.hint-to { border:3px dashed var(--hint); }
+@keyframes hintPulse { 50% { box-shadow:inset 0 0 0 2px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.35), inset 0 0 22px 6px rgba(192,77,255,.75); } }
+@media (prefers-reduced-motion: reduce) { .mark.hint-from { animation:none; } }
+@media (max-width: 560px) { #hintBtn { flex:1 1 100%; } #hintMsg { flex-basis:100%; text-align:center; } }
+/* phones: the info line wraps to two lines, reserve them so the board doesn't shift on first render */
+@media (max-width: 560px) { #info { line-height:1.3; min-height:2.6em; } }
